@@ -12,19 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 97ef68da21e023e44ba1d633f937f012, type: 3}
   m_Name: NewScriptableObjectScript
   m_EditorClassIdentifier: Assembly-CSharp::NewScriptableObjectScript
-  effect:
-  - rid: 5968675306159472943
-  - rid: 5968675306159472944
+  effect: []
   references:
     version: 2
-    RefIds:
-    - rid: 5968675306159472943
-      type: {class: DamageEffect, ns: , asm: Assembly-CSharp}
-      data:
-        damageAmount: 10
-        effectName: DamageEffect
-    - rid: 5968675306159472944
-      type: {class: DamageEffect, ns: , asm: Assembly-CSharp}
-      data:
-        damageAmount: 10
-        effectName: DamageEffect
+    RefIds: []

@@ -1,21 +1,32 @@
-using System;
+using NUnit.Framework.Internal;
 using UnityEditor;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
 
-
 [CustomEditor(typeof(NewScriptableObjectScript), true)]
 public class EditorObject : Editor
 {
-    public VisualTreeAsset visualTreeAsset; // Reference to the UXML file
-    NewScriptableObjectScript newScriptableObjectScript;
-    Button myButton;
-    VisualElement root;
+    private NewScriptableObjectScript newScriptableObjectScript;
+    private VisualElement root;
 
     private void OnEnable()
     {
         newScriptableObjectScript = (NewScriptableObjectScript)target;
+        Undo.undoRedoPerformed += OnUndoRedo;
+    }
+
+    private void OnDisable()
+    {
+        Undo.undoRedoPerformed -= OnUndoRedo;
+    }
+
+    private void OnUndoRedo()
+    {
+        if (root != null)
+        {
+            BuildUI();
+        }
     }
 
     public override VisualElement CreateInspectorGUI()
@@ -24,42 +35,100 @@ public class EditorObject : Editor
         BuildUI();
         return root;
     }
-    public void BuildUI()
+
+    private void BuildUI()
     {
+        serializedObject.Update();
         root.Clear();
-        visualTreeAsset.CloneTree(root);
-        for (int i = 0; i < newScriptableObjectScript.effect.Count; i++)
+
+        SerializedProperty effectList = serializedObject.FindProperty("effect");
+
+        Button addButton = new Button() { text = "Add Effect ▾" };
+        addButton.clicked += () => ShowAddMenu(addButton);
+        root.Add(addButton);
+
+        for (int i = 0; i < effectList.arraySize; i++)
         {
+            SerializedProperty element = effectList.GetArrayElementAtIndex(i);
             int index = i;
-            Foldout foldout = new Foldout();
-            foldout.text = newScriptableObjectScript.effect[i].GetType().Name;
-            Button removeButton = new Button() { text = "Remove" };
-            removeButton.RegisterCallback<ClickEvent>(evt => RemoveEffect(evt, index));
-            foldout.Add(removeButton);
-            
-            root.Add(foldout);
+
+            PropertyField field = new PropertyField(element, newScriptableObjectScript.effect[i].GetType().Name);
+            Button removeButton = new Button() { text = "Remove", name = "remove-button" };
+            removeButton.RegisterCallback<ClickEvent>(evt => RemoveEffect(index));
+
+            EventCallback<GeometryChangedEvent> onReady = null;
+            onReady = evt =>
+            {
+                Foldout foldout = field.Q<Foldout>(); // le premier foldout = celui de l'élément
+                if (foldout == null)
+                {
+                    return; // pas encore construit, on attend le prochain événement
+                }
+
+                if (foldout.Q<Button>("remove-button") == null)
+                {
+                    foldout.Add(removeButton);
+                }
+                field.UnregisterCallback(onReady);
+            };
+            field.RegisterCallback(onReady);
+
+            root.Add(field);
         }
-        myButton = root.Q<Button>("AddEffect");
-        myButton.RegisterCallback<ClickEvent>(OnAddButtonClick);
-        Button remButton = new Button() { text = "Add Effect1" };
-        remButton.RegisterCallback<ClickEvent>(OnAddButtonClick1);
-        root.Add(remButton);
+
+        root.Bind(serializedObject);
+
+        // Reconstruit si la taille de la liste change ailleurs (autre script, inspecteur Debug...)
+        // On suit seulement la taille, sinon chaque frappe dans un champ reconstruirait tout
+        VisualElement tracker = new VisualElement();
+        root.Add(tracker);
+        tracker.TrackPropertyValue(serializedObject.FindProperty("effect.Array.size"), prop => BuildUI());
     }
 
-    private void OnAddButtonClick(ClickEvent evt)
+    private void ShowAddMenu(Button button)
     {
-        newScriptableObjectScript.AddEffect();
-        BuildUI();
+        GenericMenu menu = new GenericMenu();
+
+        foreach (System.Type type in TypeCache.GetTypesDerivedFrom<EffectBase>())
+        {
+            bool alreadyInList = false;
+            foreach (EffectBase effect in newScriptableObjectScript.effect)
+            {
+                if (effect != null && effect.GetType() == type)
+                {
+                    alreadyInList = true;
+                    break;
+                }
+            }
+            if (type.IsAbstract || alreadyInList)
+            {
+                continue;
+            }
+
+            System.Type captured = type;
+            menu.AddItem(new GUIContent(type.Name), false, () => AddEffectOfType(captured));
+        }
+
+        menu.DropDown(button.worldBound); // s'ouvre sous le bouton
     }
-    private void OnAddButtonClick1(ClickEvent evt)
+
+    private void AddEffectOfType(System.Type type)
     {
-        newScriptableObjectScript.AddEffect1();
+        serializedObject.Update();
+        SerializedProperty effectList = serializedObject.FindProperty("effect");
+        effectList.arraySize++;
+        SerializedProperty newElement = effectList.GetArrayElementAtIndex(effectList.arraySize - 1);
+        newElement.managedReferenceValue = System.Activator.CreateInstance(type);
+        serializedObject.ApplyModifiedProperties();
         BuildUI();
     }
 
-    private void RemoveEffect(ClickEvent evt, int i)
+    private void RemoveEffect(int index)
     {
-        newScriptableObjectScript.effect.RemoveAt(i);
+        serializedObject.Update();
+        SerializedProperty effectList = serializedObject.FindProperty("effect");
+        effectList.DeleteArrayElementAtIndex(index);
+        serializedObject.ApplyModifiedProperties(); // gère l'Undo et le SetDirty tout seul
         BuildUI();
     }
 }
